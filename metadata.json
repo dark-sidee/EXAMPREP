@@ -1,0 +1,6 @@
+{
+  "name": "Exam Solution PDF Store",
+  "description": "A premium, secure e-commerce platform for selling competitive exam solution PDFs (JEE, NEET, CUET, etc.) with advanced filtering, payment simulation, and an anti-piracy PDF viewer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
