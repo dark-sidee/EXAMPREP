@@ -1,6 +1,8 @@
 import React from "react";
 import { SolutionPDF } from "../types";
 import { FileText, Star, ShieldCheck, Lock, Unlock, Eye, Sparkles } from "lucide-react";
+import { EXAM_CATEGORIES } from "../data";
+import LucideIcon from "./LucideIcon";
 
 interface ProductCardProps {
   product: SolutionPDF;
@@ -20,11 +22,14 @@ export default function ProductCard({
 }: ProductCardProps) {
   // Folder classification details
   const folderNames: Record<string, string> = {
-    pyq: "📂 Year-wise PYQ Solutions",
-    mock: "📂 Premium Mocks",
-    book: "📂 Premium Books",
-    tips: "📂 Tricks & Tips",
+    pyq: "Year-wise PYQs",
+    mock: "Premium Mocks",
+    book: "Premium Books",
+    tips: "Tricks & Tips",
   };
+
+  const category = EXAM_CATEGORIES.find((cat) => cat.id === product.examId);
+  const categoryIconName = category ? category.icon : "FileText";
 
   const handleCardClick = () => {
     if (!isPurchased) {
@@ -52,7 +57,7 @@ export default function ProductCard({
       {/* Folder Name Badge top-left */}
       <div className="absolute top-4 left-4 z-10">
         <span className="text-[9px] uppercase font-mono px-2 py-1 rounded bg-slate-900/90 text-indigo-400 border border-indigo-500/20 backdrop-blur-sm font-bold tracking-wider">
-          {folderNames[product.categoryFolder] || "📂 PDF Solutions"}
+          {folderNames[product.categoryFolder] || "PDF Solutions"}
         </span>
       </div>
 
@@ -64,15 +69,22 @@ export default function ProductCard({
             : product.subject === "Chemistry"
             ? "bg-amber-950/90 text-amber-400 border-amber-800/40 backdrop-blur-sm"
             : product.subject === "Mathematics"
-            ? "bg-fuchsia-950/90 text-fuchsia-400 border-fuchsia-800/40 backdrop-blur-sm"
-            : "bg-emerald-950/90 text-emerald-400 border-emerald-800/40 backdrop-blur-sm"
+            ? "bg-fuchsia-955/90 text-fuchsia-400 border-fuchsia-800/40 backdrop-blur-sm"
+            : "bg-emerald-955/90 text-emerald-400 border-emerald-800/40 backdrop-blur-sm"
         }`}>
           {product.subject}
         </span>
       </div>
 
       {/* Main Card Content */}
-      <div className={`p-6 pt-14 ${!isPurchased ? "opacity-60 group-hover:opacity-85 transition-opacity" : ""}`}>
+      <div className={`p-6 pt-16 flex-1 flex flex-col ${!isPurchased ? "opacity-60 group-hover:opacity-85 transition-opacity" : ""}`}>
+        {/* Singular Category Icon at the Top of Card Content */}
+        <div className="mb-4 mt-1">
+          <div className="inline-flex p-2.5 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 group-hover:bg-indigo-600 group-hover:text-white transition-all duration-300 shadow-sm">
+            <LucideIcon name={categoryIconName} className="h-5 w-5" />
+          </div>
+        </div>
+
         {/* Year Badge and Stats Row */}
         <div className="flex items-center space-x-2 text-slate-500 text-xs font-mono font-bold mb-3">
           <span className="bg-white/5 text-slate-300 px-2 py-0.5 border border-white/10 rounded">

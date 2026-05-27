@@ -214,7 +214,7 @@ export default function PaymentModal({
       <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-md" onClick={onClose} />
 
       {/* Gateway Widget Box */}
-      <div className="relative bg-slate-900 border border-white/10 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl text-white font-sans transition-all duration-300">
+      <div className="relative bg-slate-900 border border-white/10 rounded-3xl w-full max-w-md max-h-[95vh] overflow-y-auto shadow-2xl text-white font-sans transition-all duration-300">
         
         {/* Top Header Branding Block */}
         <div className="bg-slate-950 border-b border-white/10 px-5 py-4 flex items-center justify-between">

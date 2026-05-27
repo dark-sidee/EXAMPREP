@@ -56,7 +56,16 @@ export default function App() {
     try {
       const stored = localStorage.getItem("examprep_custom_exams");
       if (stored) {
-        const parsed = JSON.parse(stored) as ExamCategory[];
+        let parsed = JSON.parse(stored) as ExamCategory[];
+        // Filter legacy separate 'isi' and 'cmi' categories
+        parsed = parsed.filter((e) => e.id !== "isi" && e.id !== "cmi");
+        // Add missing default categories (e.g. isi-cmi) if not present
+        const missing = EXAM_CATEGORIES.filter(
+          (defExam) => !parsed.some((e) => e.id === defExam.id)
+        );
+        if (missing.length > 0) {
+          parsed = [...parsed, ...missing];
+        }
         // Sanitize to make sure bundlePrice is never blank, empty, undefined or <= 0
         return parsed.map(exam => {
           if (exam.bundlePrice === undefined || exam.bundlePrice === null || isNaN(exam.bundlePrice) || exam.bundlePrice <= 0) {
@@ -79,7 +88,24 @@ export default function App() {
   const [products, setProducts] = useState<SolutionPDF[]>(() => {
     try {
       const stored = localStorage.getItem("examprep_custom_products");
-      return stored ? JSON.parse(stored) : SOLUTION_PDFS;
+      if (stored) {
+        let parsed = JSON.parse(stored) as SolutionPDF[];
+        // Migrate examId from old 'isi'/'cmi' to new 'isi-cmi'
+        parsed = parsed.map((p) => {
+          if (p.examId === "isi" || p.examId === "cmi") {
+            return { ...p, examId: "isi-cmi" };
+          }
+          return p;
+        });
+        const missing = SOLUTION_PDFS.filter(
+          (defProd) => !parsed.some((p) => p.id === defProd.id)
+        );
+        if (missing.length > 0) {
+          parsed = [...parsed, ...missing];
+        }
+        return parsed;
+      }
+      return SOLUTION_PDFS;
     } catch {
       return SOLUTION_PDFS;
     }
@@ -89,7 +115,8 @@ export default function App() {
   const [selectedExamId, setSelectedExamId] = useState<string>(() => {
     try {
       const stored = localStorage.getItem("examprep_custom_exams");
-      const list = stored ? JSON.parse(stored) : EXAM_CATEGORIES;
+      let list = stored ? JSON.parse(stored) : EXAM_CATEGORIES;
+      list = list.filter((e: any) => e.id !== "isi" && e.id !== "cmi");
       return list[0]?.id || EXAM_CATEGORIES[0].id;
     } catch {
       return EXAM_CATEGORIES[0].id;
@@ -105,13 +132,16 @@ export default function App() {
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [isBuyModalOpen, setIsBuyModalOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState<string>(() => {
+    return localStorage.getItem("examprep_google_client_id") || (import.meta as any).env.VITE_GOOGLE_CLIENT_ID || "1098679124446-dummygoogleclientid.apps.googleusercontent.com";
+  });
 
   // Selected targets for modal processing
   const [activeBuyingExam, setActiveBuyingExam] = useState<ExamCategory | null>(null);
   const [activeReadingProduct, setActiveReadingProduct] = useState<SolutionPDF | null>(null);
 
   // --- SYNCHRONIZE ACTIVE PERSISTENT MAPPING ---
-  // Listen for admin changes or storage refreshes dynamically
+  // Listen for storage changes across tabs or states
   useEffect(() => {
     const handleStorageChange = () => {
       const activeEmail = localStorage.getItem("examprep_session_email");
@@ -189,6 +219,113 @@ export default function App() {
     localStorage.setItem("examprep_upi_qr_url", upiQrUrl);
   }, [upiQrUrl]);
 
+  // --- GOOGLE IDENTITY SERVICES INITIALIZATION & JWT DECODING ---
+  // Base64 JWT decoder function to extract user attributes securely without external dependencies
+  const decodeJwt = (token: string) => {
+    try {
+      const base64Url = token.split(".")[1];
+      const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+      const jsonPayload = decodeURIComponent(
+        window
+          .atob(base64)
+          .split("")
+          .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+          .join("")
+      );
+      return JSON.parse(jsonPayload);
+    } catch (error) {
+      console.error("JWT Decode failed:", error);
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    const initGoogleGSI = () => {
+      try {
+        const google = (window as any).google;
+        if (!google || !google.accounts || !google.accounts.id) {
+          // Retry initialization if GSI scripts are still loading asynchronously
+          setTimeout(initGoogleGSI, 400);
+          return;
+        }
+
+        google.accounts.id.initialize({
+          client_id: googleClientId,
+          use_fedcm_for_prompt: false,
+          callback: (response: any) => {
+            if (response && response.credential) {
+              const decoded = decodeJwt(response.credential);
+              if (decoded && decoded.email) {
+                const googleEmail = decoded.email.trim().toLowerCase();
+                
+                try {
+                  const stored = localStorage.getItem("examprep_users");
+                  const db = stored ? JSON.parse(stored) : {};
+                  let purchased: string[] = [];
+                  
+                  if (db[googleEmail]) {
+                    purchased = db[googleEmail].purchasedIds || [];
+                  } else {
+                    db[googleEmail] = {
+                      email: googleEmail,
+                      createdAt: new Date().toISOString(),
+                      purchasedIds: []
+                    };
+                    localStorage.setItem("examprep_users", JSON.stringify(db));
+                  }
+                  
+                  handleAuthSuccess(googleEmail, purchased);
+                  setIsAuthOpen(false);
+                } catch {
+                  handleAuthSuccess(googleEmail, []);
+                  setIsAuthOpen(false);
+                }
+              }
+            }
+          },
+          auto_select: false,
+          cancel_on_tap_outside: false
+        });
+
+        // Auto display prompt of Google One Tap if not logged in
+        if (!currentUserEmail) {
+          try {
+            google.accounts.id.prompt((notification: any) => {
+              if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+                console.log("One Tap not displayed or skipped:", notification.getNotDisplayedReason());
+              }
+            });
+          } catch (promptErr) {
+            console.warn("Google One Tap prompt blocked or rejected:", promptErr);
+          }
+        }
+      } catch (err) {
+        console.error("Error setting up Google Identity Services prompt:", err);
+      }
+    };
+
+    if (!currentUserEmail) {
+      initGoogleGSI();
+    }
+  }, [currentUserEmail, googleClientId]);
+
+  const triggerGoogleOneTap = () => {
+    try {
+      const google = (window as any).google;
+      if (google && google.accounts && google.accounts.id) {
+        try {
+          google.accounts.id.prompt((notification: any) => {
+            console.log("Interactive One Tap trigger state:", notification);
+          });
+        } catch (innerErr) {
+          console.warn("One tap trigger prompt rejected:", innerErr);
+        }
+      }
+    } catch (err) {
+      console.warn("Manual Google One Tap trigger warning:", err);
+    }
+  };
+
   const activeExamCategory = useMemo(() => {
     return exams.find((cat) => cat.id === selectedExamId) || exams[0] || EXAM_CATEGORIES[0];
   }, [exams, selectedExamId]);
@@ -231,6 +368,9 @@ export default function App() {
     setAuthPromptText(prompt);
     setAuthInitialMode(initialMode);
     setIsAuthOpen(true);
+    setTimeout(() => {
+      triggerGoogleOneTap();
+    }, 200);
   };
 
   const handleAuthSuccess = (email: string, loadedPurchasedIds: string[]) => {
@@ -265,6 +405,16 @@ export default function App() {
     );
   };
 
+  const handleSelectExam = (examId: string) => {
+    setSelectedExamId(examId);
+    setTimeout(() => {
+      const panel = document.getElementById("solutions-explorer-panel");
+      if (panel) {
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 150);
+  };
+
   const handleScrollToExams = () => {
     const section = document.getElementById("exam-catalog-section");
     if (section) {
@@ -274,7 +424,7 @@ export default function App() {
 
   const handleLaunchPurchase = (exam: ExamCategory) => {
     if (!currentUserEmail) {
-      handleTriggerAuthPrompt("You must sign in or register a student profile first before accessing Razorpay checkout to permanently tie unlocked volumes to your credentials.", "login");
+      handleTriggerAuthPrompt("Please sign in or register student credentials first to safely bind purchases to your account.", "login");
       return;
     }
     setActiveBuyingExam(exam);
@@ -386,7 +536,7 @@ export default function App() {
                 key={exam.id}
                 exam={exam}
                 isSelected={selectedExamId === exam.id}
-                onSelect={() => setSelectedExamId(exam.id)}
+                onSelect={() => handleSelectExam(exam.id)}
               />
             ))}
           </div>
@@ -628,6 +778,8 @@ export default function App() {
         onAuthSuccess={handleAuthSuccess}
         titlePrompt={authPromptText}
         initialMode={authInitialMode}
+        googleClientId={googleClientId}
+        onGoogleClientIdChange={setGoogleClientId}
       />
 
       {/* 1. Razorpay checkout popup */}
